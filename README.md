@@ -33,15 +33,15 @@ docker compose up --build -d
 
 ### Переменные окружения (`.env`)
 
-| Переменная                                          | Назначение                                           | По умолчанию          |
-| --------------------------------------------------- | ---------------------------------------------------- | --------------------- |
-| `DATABASE_URL`                                      | Подключение к БД (хост `db` — имя сервиса в compose) | обязательна           |
-| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | Параметры PostgreSQL                                 | обязательны           |
-| `JWT_SECRET`                                        | Секрет подписи JWT                                   | обязательна           |
-| `ACCESS_TOKEN_EXPIRE_MINUTES`                       | Время жизни access-токена                            | 15                    |
-| `REFRESH_TOKEN_EXPIRE_DAYS`                         | Время жизни refresh-токена                           | 7                     |
-| `ADMIN_USERNAME`, `ADMIN_PASSWORD`                  | Администратор, создаётся при старте приложения       | `admin` / обязательна |
-| `LOGIN_MAX_ATTEMPTS`, `LOGIN_WINDOW_SECONDS`        | Лимит неудачных входов                               | 5 за 60 с             |
+| Переменная                                          | Назначение                                           | По умолчанию                                        |
+| --------------------------------------------------- | ---------------------------------------------------- | --------------------------------------------------- |
+| `DATABASE_URL`                                      | Подключение к БД (хост `db` — имя сервиса в compose) | `postgresql+asyncpg://user:password@db:5432/blogdb` |
+| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | Параметры PostgreSQL                                 | `user` / `password` / `blogdb`                      |
+| `JWT_SECRET`                                        | Секрет подписи JWT                                   | `super-mega-giga-ultra-secret`                      |
+| `ACCESS_TOKEN_EXPIRE_MINUTES`                       | Время жизни access-токена                            | 15                                                  |
+| `REFRESH_TOKEN_EXPIRE_DAYS`                         | Время жизни refresh-токена                           | 7                                                   |
+| `ADMIN_USERNAME`, `ADMIN_PASSWORD`                  | Администратор, создаётся при старте приложения       | `admin` / `pass`                                    |
+| `LOGIN_MAX_ATTEMPTS`, `LOGIN_WINDOW_SECONDS`        | Лимит неудачных входов                               | 5 за 60 с                                           |
 
 ### Тестовые данные
 
