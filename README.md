@@ -7,54 +7,138 @@
 | Главная сущность | Пост (post) |
 | Связанная сущность (1:N) | Комментарий (comment) |
 | Фишка | ... |
-| Стек | Python, FastAPI, SQLite |
+| Стек | Python, FastAPI, PostgreSQL, SQLAlchemy (async), Alembic, Docker |
 
 ## Как запустить (linux)
+
+Нужны Docker и Docker Compose v2 (`docker compose`).
 
 ```bash
 # repository install
 git clone https://github.com/Axeniter/backend-bakhturin-blog.git
 cd backend-bakhturin-blog
 
-# requirements install
-python -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
+# settings
+cp .env.example .env
 
-# server start
-uvicorn src.main:app --reload --port 8000
+# setup
+docker compose up --build -d
 ```
 
-Сервис работает на `http://localhost:8000`. Запросы для демонстрации лежат в `requests.http`.
+Сервис работает на `http://localhost:8000`, документация API: `http://localhost:8000/docs`. Запросы для демонстрации лежат в `requests.http`.
+
+Код из `src/` смонтирован в контейнер, а uvicorn запущен с `--reload`: правки применяются без пересборки. Пересобирать нужно (`docker compose up --build -d`) только после изменения `requirements.txt` или `Dockerfile`.
+
+Остановить: `docker compose down` (данные БД сохраняются в volume `postgres_data`), с удалением данных: `docker compose down -v`.
+
+### Переменные окружения (`.env`)
+
+| Переменная | Назначение | По умолчанию |
+| --- | --- | --- |
+| `DATABASE_URL` | Подключение к БД (хост `db` — имя сервиса в compose) | обязательна |
+| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | Параметры PostgreSQL | обязательны |
+| `JWT_SECRET` | Секрет подписи JWT | обязательна |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | Время жизни access-токена | 15 |
+| `REFRESH_TOKEN_EXPIRE_DAYS` | Время жизни refresh-токена | 7 |
+| `ADMIN_USERNAME`, `ADMIN_PASSWORD` | Администратор, создаётся при старте приложения | `admin` / обязательна |
+| `LOGIN_MAX_ATTEMPTS`, `LOGIN_WINDOW_SECONDS` | Лимит неудачных входов | 5 за 60 с |
+
+### Тестовые данные
+
+```bash
+docker compose exec api python seed.py
+```
+
+## Миграции (Alembic)
+
+Применить миграции: при каждом старте контейнера `api` выполняется `alembic upgrade head`. Вручную:
+
+```bash
+docker compose exec api alembic upgrade head
+docker compose exec api alembic current      # текущая ревизия
+docker compose exec api alembic heads        # голова должна быть одна
+```
+
+Сгенерировать новую миграцию после изменения `src/models.py` (папка `alembic/` смонтирована, файл появится на хосте):
+
+```bash
+docker compose run --rm api alembic revision --autogenerate -m "описание"
+# проверить сгенерированный файл в alembic/versions/, затем применить:
+docker compose restart api
+```
+
+Проверить, что модели и БД синхронизированы: `docker compose run --rm api alembic check`.
+Откатить последнюю миграцию: `docker compose exec api alembic downgrade -1`.
+
+## Аутентификация и доступ
+
+- Читать данные (`GET`) может кто угодно. Создавать, изменять и удалять может только вошедший пользователь.
+- Менять и удалять можно только свои записи (иначе 403). Роль `admin` может любые.
+- Автора записи (`author_id`) ставит сервер, из тела запроса он не читается. Автор обязателен; при удалении пользователя удаляются его посты и комментарии.
+- Принимаются две схемы: `Authorization: Bearer <access_token>` и `Authorization: Basic base64(логин:пароль)`.
+- Пароли хранятся хэшем argon2id.
+- Access-токен — JWT (HS256), живёт недолго. Refresh-токен — случайная строка, в БД только её sha256; обмен одноразовый (ротация), повторное использование старого токена отзывает всю цепочку сессии.
+- Администратор создаётся из `ADMIN_USERNAME` / `ADMIN_PASSWORD`, через регистрацию стать им нельзя.
+- После 5 неудачных попыток входа за минуту сервер отвечает 429 (заголовок `Retry-After`).
 
 ## Эндпоинты
+
+🔒 — нужна авторизация (Bearer или Basic).
 
 | Метод | Путь | Что делает | Ответ |
 | --- | --- | --- | --- |
 | GET | `/health` | Проверка, что сервис жив | 200 `{"status":"ok"}` |
-| POST | `/api/posts` | Создать | 201 и объект с `id`; 400 при ошибке |
-| GET | `/api/posts` | Список | 200 |
+| POST | `/auth/register` | Регистрация (`username`, `password`) | 201 и пользователь; 400; 409 логин занят |
+| POST | `/auth/login` | Вход (JSON или Basic), выдаёт `access_token` и `refresh_token` | 200; 401; 429 |
+| POST | `/auth/refresh` | Обмен refresh-токена на новую пару | 200; 400; 401 |
+| POST | `/auth/logout` | Отзыв refresh-токена и его цепочки | 204 |
+| GET | `/auth/me` 🔒 | Текущий пользователь (без пароля и хэша) | 200; 401 |
+| POST | `/api/posts` 🔒 | Создать | 201 и объект с `id`; 400; 401 |
+| GET | `/api/posts` | Список (`limit`, `offset`, `author_id`, `q`) | 200 |
+| GET | `/api/posts/stats` | Статистика | 200 |
 | GET | `/api/posts/{id}` | Получить одну запись | 200; 404 |
-| PATCH | `/api/posts/{id}` | Изменить | 200; 400; 404 |
-| DELETE | `/api/posts/{id}` | Удалить | 204; 404 |
+| PATCH | `/api/posts/{id}` 🔒 | Изменить | 200; 400; 401; 403; 404 |
+| DELETE | `/api/posts/{id}` 🔒 | Удалить | 204; 401; 403; 404 |
+| POST | `/api/posts/{id}/comments` 🔒 | Добавить комментарий (только к опубликованному посту) | 201; 400; 401; 404; 409 |
+| GET | `/api/posts/{id}/comments` | Комментарии поста | 200; 404 |
 
 ## ER-диаграмма
 
 ```mermaid
 erDiagram
+    USERS {
+        int id PK
+        string username UK
+        string password_hash
+        string role
+        datetime created_at
+    }
+    REFRESH_TOKENS {
+        int id PK
+        int user_id FK
+        string family_id
+        string token_hash UK
+        datetime expires_at
+        datetime revoked_at
+    }
     POSTS {
         int id PK
         string title
         text content
-        string author
         boolean is_published
+        datetime created_at
+        int author_id FK
     }
     COMMENTS {
         int id PK
         text text
-        string author
         int post_id FK
+        int author_id FK
+        datetime created_at
     }
+    USERS ||--o{ REFRESH_TOKENS : "has"
+    USERS ||--o{ POSTS : "writes"
+    USERS ||--o{ COMMENTS : "writes"
     POSTS ||--o{ COMMENTS : "has"
 ```
 
