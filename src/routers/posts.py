@@ -1,14 +1,19 @@
 from typing import List, Optional
 
-from fastapi import APIRouter, HTTPException, Query, Depends
-from sqlalchemy import select, func
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src import models, schemas
 from src.database import get_db
 from src.deps import ensure_can_modify, get_current_user
+from src.events import broker
 
 router = APIRouter(prefix="/api/posts", tags=["posts"])
+
+
+def _post_payload(post: models.Post) -> dict:
+    return schemas.PostResponse.model_validate(post).model_dump(mode="json")
 
 
 @router.post("", status_code=201, response_model=schemas.PostResponse)
@@ -21,13 +26,16 @@ async def create_post(
     db.add(post)
     await db.commit()
     await db.refresh(post)
+    broker.publish("post.created", _post_payload(post))
     return post
 
 
 @router.get("/stats", response_model=schemas.PostStats)
 async def get_stats(db: AsyncSession = Depends(get_db)):
     total_posts = (await db.execute(select(func.count(models.Post.id)))).scalar() or 0
-    total_comments = (await db.execute(select(func.count(models.Comment.id)))).scalar() or 0
+    total_comments = (
+        await db.execute(select(func.count(models.Comment.id)))
+    ).scalar() or 0
     published = (
         await db.execute(
             select(func.count(models.Post.id)).where(models.Post.is_published == True)
@@ -97,6 +105,7 @@ async def update_post(
 
     await db.commit()
     await db.refresh(post)
+    broker.publish("post.updated", _post_payload(post))
     return post
 
 
@@ -113,4 +122,5 @@ async def delete_post(
     ensure_can_modify(post.author_id, user)
     await db.delete(post)
     await db.commit()
+    broker.publish("post.deleted", {"id": post_id})
     return None
