@@ -1,16 +1,23 @@
+from typing import List, Optional
+
 from fastapi import APIRouter, HTTPException, Query, Depends
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
-from typing import List, Optional
+
 from src import models, schemas
 from src.database import get_db
+from src.deps import ensure_can_modify, get_current_user
 
 router = APIRouter(prefix="/api/posts", tags=["posts"])
 
 
 @router.post("", status_code=201, response_model=schemas.PostResponse)
-async def create_post(data: schemas.PostCreate, db: AsyncSession = Depends(get_db)):
-    post = models.Post(**data.model_dump())
+async def create_post(
+    data: schemas.PostCreate,
+    db: AsyncSession = Depends(get_db),
+    user: models.User = Depends(get_current_user),
+):
+    post = models.Post(**data.model_dump(), author_id=user.id)
     db.add(post)
     await db.commit()
     await db.refresh(post)
@@ -49,13 +56,13 @@ async def get_stats(db: AsyncSession = Depends(get_db)):
 async def get_posts(
     limit: int = Query(10, ge=1, le=100),
     offset: int = Query(0, ge=0),
-    author: Optional[str] = None,
+    author_id: Optional[int] = None,
     q: Optional[str] = Query(None),
     db: AsyncSession = Depends(get_db),
 ):
     stmt = select(models.Post)
-    if author:
-        stmt = stmt.where(models.Post.author == author)
+    if author_id is not None:
+        stmt = stmt.where(models.Post.author_id == author_id)
     if q:
         stmt = stmt.where(models.Post.title.ilike(f"%{q}%"))
     stmt = stmt.offset(offset).limit(limit)
@@ -73,11 +80,17 @@ async def get_post(post_id: int, db: AsyncSession = Depends(get_db)):
 
 
 @router.patch("/{post_id}", response_model=schemas.PostResponse)
-async def update_post(post_id: int, data: schemas.PostUpdate, db: AsyncSession = Depends(get_db)):
+async def update_post(
+    post_id: int,
+    data: schemas.PostUpdate,
+    db: AsyncSession = Depends(get_db),
+    user: models.User = Depends(get_current_user),
+):
     result = await db.execute(select(models.Post).where(models.Post.id == post_id))
     post = result.scalar_one_or_none()
     if not post:
         raise HTTPException(status_code=404, detail="Post not found")
+    ensure_can_modify(post.author_id, user)
 
     for key, value in data.model_dump(exclude_unset=True).items():
         setattr(post, key, value)
@@ -88,11 +101,16 @@ async def update_post(post_id: int, data: schemas.PostUpdate, db: AsyncSession =
 
 
 @router.delete("/{post_id}", status_code=204)
-async def delete_post(post_id: int, db: AsyncSession = Depends(get_db)):
+async def delete_post(
+    post_id: int,
+    db: AsyncSession = Depends(get_db),
+    user: models.User = Depends(get_current_user),
+):
     result = await db.execute(select(models.Post).where(models.Post.id == post_id))
     post = result.scalar_one_or_none()
     if not post:
         raise HTTPException(status_code=404, detail="Post not found")
+    ensure_can_modify(post.author_id, user)
     await db.delete(post)
     await db.commit()
     return None
