@@ -1,13 +1,29 @@
-import time
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from src.auth_service import ensure_admin
 from src.database import AsyncSessionLocal, engine
-from src.routers import auth_router, comments_router, posts_router
+from src.middleware import RequestLogMiddleware, SecurityHeadersMiddleware
+from src.routers import auth_router, comments_router, events_router, posts_router
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+PAGE_CSP = (
+    "default-src 'self'; "
+    "script-src 'self'; "
+    "style-src 'self'; "
+    "img-src 'self' data:; "
+    "connect-src 'self'; "
+    "object-src 'none'; "
+    "base-uri 'none'; "
+    "form-action 'self'; "
+    "frame-ancestors 'none'"
+)
 
 
 @asynccontextmanager
@@ -32,15 +48,18 @@ async def health():
 app.include_router(auth_router)
 app.include_router(posts_router)
 app.include_router(comments_router)
+app.include_router(events_router)
+
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
-@app.middleware("http")
-async def log_requests(request: Request, call_next):
-    start = time.time()
-    response = await call_next(request)
-    elapsed_ms = (time.time() - start) * 1000
-    print(f"{request.method} {request.url.path} {response.status_code} {elapsed_ms:.1f}ms")
-    return response
+@app.get("/", include_in_schema=False)
+async def index():
+    return FileResponse(STATIC_DIR / "index.html", headers={"Content-Security-Policy": PAGE_CSP})
+
+
+app.add_middleware(SecurityHeadersMiddleware)
+app.add_middleware(RequestLogMiddleware)
 
 
 @app.exception_handler(RequestValidationError)
