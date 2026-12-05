@@ -74,5 +74,10 @@
       "username": "admin",
       "password": "pass"
     }
+  },
+"frontend_url": "http://localhost:8000",
+  "realtime": {
+    "type": "sse",
+    "path": "/api/events"
   }
 }
