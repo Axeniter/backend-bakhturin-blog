@@ -1,26 +1,18 @@
-import asyncio
-from typing import Any
+import json
+
+from redis.exceptions import RedisError
+
+from src.redis_client import EVENT_STREAM, STATS_VERSION, redis
 
 
-class EventBroker:
-    def __init__(self, queue_size: int = 100) -> None:
-        self._subscribers: set[asyncio.Queue] = set()
-        self._queue_size = queue_size
-
-    def subscribe(self) -> asyncio.Queue:
-        queue: asyncio.Queue = asyncio.Queue(maxsize=self._queue_size)
-        self._subscribers.add(queue)
-        return queue
-
-    def unsubscribe(self, queue: asyncio.Queue) -> None:
-        self._subscribers.discard(queue)
-
-    def publish(self, event: str, data: dict[str, Any]) -> None:
-        for queue in list(self._subscribers):
-            try:
-                queue.put_nowait((event, data))
-            except asyncio.QueueFull:
-                pass
-
-
-broker = EventBroker()
+async def publish_change(event: str, data: dict) -> None:
+    try:
+        async with redis.pipeline(transaction=True) as pipeline:
+            pipeline.incr(STATS_VERSION)
+            pipeline.xadd(EVENT_STREAM, {
+                "event": event,
+                "data": json.dumps(data, ensure_ascii=False),
+            }, maxlen=10000, approximate=True)
+            await pipeline.execute()
+    except RedisError as exc:
+        print(f"Redis publication failed: {exc}", flush=True)

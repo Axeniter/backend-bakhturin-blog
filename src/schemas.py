@@ -1,18 +1,43 @@
 from datetime import datetime
 from typing import Annotated, Optional
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+)
+from pydantic_core import PydanticCustomError
+
+
+def non_blank(value: str) -> str:
+    if not value.strip():
+        raise PydanticCustomError("blank_text", "Text must not be blank")
+    return value
+
+
+PostText = Annotated[str, Field(min_length=1), AfterValidator(non_blank)]
 
 
 class PostCreate(BaseModel):
-    title: str = Field(..., min_length=1)
-    content: str = Field(..., min_length=1)
+    title: PostText
+    content: PostText
     is_published: bool = Field(False)
 
 
 class PostUpdate(BaseModel):
-    title: Optional[str] = Field(None, min_length=1)
-    content: Optional[str] = Field(None, min_length=1)
+    title: Optional[PostText] = None
+    content: Optional[PostText] = None
     is_published: Optional[bool] = Field(None)
+
+    @field_validator("title", "content", "is_published")
+    @classmethod
+    def reject_null(cls, value):
+        if value is None:
+            raise ValueError("Field must not be null")
+        return value
 
 
 class PostResponse(BaseModel):
@@ -24,6 +49,7 @@ class PostResponse(BaseModel):
     is_published: bool
     created_at: datetime
     author_id: int
+    author_username: str | None = None
 
 
 class PostStats(BaseModel):
@@ -45,10 +71,13 @@ class CommentResponse(BaseModel):
     post_id: int
     created_at: datetime
     author_id: int
+    author_username: str | None = None
 
 
 class UserCreate(BaseModel):
-    username: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=64)]
+    username: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=3, max_length=64)
+    ]
     password: Annotated[str, StringConstraints(min_length=6, max_length=128)]
 
 
@@ -62,7 +91,9 @@ class UserResponse(BaseModel):
 
 
 class LoginRequest(BaseModel):
-    username: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
+    username: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)
+    ]
     password: Annotated[str, StringConstraints(min_length=1, max_length=128)]
 
 

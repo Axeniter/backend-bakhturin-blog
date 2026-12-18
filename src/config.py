@@ -23,4 +23,9 @@ class Settings:
         self.login_max_attempts: int = int(os.getenv("LOGIN_MAX_ATTEMPTS", "5"))
         self.login_window_seconds: int = int(os.getenv("LOGIN_WINDOW_SECONDS", "60"))
 
+        self.content_check_url = os.getenv("CONTENT_CHECK_URL", "http://content-check:8000").rstrip("/")
+        self.content_check_timeout = float(os.getenv("CONTENT_CHECK_TIMEOUT_SECONDS", "3"))
+        self.cache_ttl = max(1, int(os.getenv("CACHE_TTL_SECONDS", "60")))
+
+
 settings = Settings()

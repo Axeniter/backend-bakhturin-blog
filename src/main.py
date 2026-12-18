@@ -9,6 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from src.auth_service import ensure_admin
 from src.database import AsyncSessionLocal, engine
 from src.middleware import RequestLogMiddleware, SecurityHeadersMiddleware
+from src.redis_client import redis
 from src.routers import auth_router, comments_router, events_router, posts_router
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -28,13 +29,13 @@ PAGE_CSP = (
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    async with AsyncSessionLocal() as db:
+        await ensure_admin(db)
     try:
-        async with AsyncSessionLocal() as db:
-            await ensure_admin(db)
-    except Exception as exc:
-        print(f"WARNING: could not ensure admin user: {exc}")
-    yield
-    await engine.dispose()
+        yield
+    finally:
+        await redis.aclose()
+        await engine.dispose()
 
 
 app = FastAPI(title="Blog", lifespan=lifespan)
@@ -50,12 +51,14 @@ app.include_router(posts_router)
 app.include_router(comments_router)
 app.include_router(events_router)
 
-app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+app.mount("/static/v2", StaticFiles(directory=STATIC_DIR), name="static")
 
 
 @app.get("/", include_in_schema=False)
 async def index():
-    return FileResponse(STATIC_DIR / "index.html", headers={"Content-Security-Policy": PAGE_CSP})
+    return FileResponse(
+        STATIC_DIR / "index.html", headers={"Content-Security-Policy": PAGE_CSP}
+    )
 
 
 app.add_middleware(SecurityHeadersMiddleware)
