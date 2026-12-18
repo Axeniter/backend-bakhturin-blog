@@ -75,9 +75,39 @@
       "password": "pass"
     }
   },
-"frontend_url": "http://localhost:8000",
+  "frontend_url": "http://localhost:8080",
   "realtime": {
     "type": "sse",
     "path": "/api/events"
-  }
+  },
+  "compose_service": "api",
+  "second_service": {
+    "name": "content-check",
+    "trigger": {
+      "method": "POST",
+      "path": "/api/posts/{id}/comments",
+      "body": {
+        "text": "Check second service"
+      }
+    },
+    "expect_when_down": [
+      503
+    ]
+  },
+  "proxy_url": "http://localhost:8080",
+  "cache": {
+    "path": "/api/posts/stats",
+    "header": "X-Cache"
+  },
+  "broker": {
+    "consumer": "notifier",
+    "trigger": {
+      "method": "POST",
+      "path": "/api/posts/{id}/comments",
+      "body": {
+        "text": "bc-{tag}"
+      }
+    }
+  },
+  "public_url": null
 }
