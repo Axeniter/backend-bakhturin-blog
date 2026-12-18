@@ -17,6 +17,9 @@ class SecurityHeadersMiddleware:
                     name.lower() == b"x-content-type-options" for name, _ in headers
                 ):
                     headers.append((b"x-content-type-options", b"nosniff"))
+                if scope["path"] == "/" or scope["path"].startswith("/static/"):
+                    headers = [(key, value) for key, value in headers if key != b"cache-control"]
+                    headers.append((b"cache-control", b"no-cache"))
                 message = {**message, "headers": headers}
             await send(message)
 
@@ -32,18 +35,23 @@ class RequestLogMiddleware:
             await self.app(scope, receive, send)
             return
 
-        start = time.time()
-        status = {"code": 500}
+        start = time.monotonic()
+        logged = False
+
+        def log(status):
+            nonlocal logged
+            if not logged:
+                elapsed_ms = (time.monotonic() - start) * 1000
+                print(f"{scope['method']} {scope['path']} {status} {elapsed_ms:.1f}ms", flush=True)
+                logged = True
 
         async def send_and_remember(message):
             if message["type"] == "http.response.start":
-                status["code"] = message["status"]
+                log(message["status"])
             await send(message)
 
         try:
             await self.app(scope, receive, send_and_remember)
         finally:
-            elapsed_ms = (time.time() - start) * 1000
-            print(
-                f"{scope['method']} {scope['path']} {status['code']} {elapsed_ms:.1f}ms"
-            )
+            if not logged:
+                log(500)
