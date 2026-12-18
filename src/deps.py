@@ -18,11 +18,11 @@ basic_scheme = HTTPBasic(auto_error=False)
 bearer_scheme = HTTPBearer(auto_error=False)
 
 
-async def get_current_user(
+async def get_optional_user(
     basic: Optional[HTTPBasicCredentials] = Depends(basic_scheme),
     bearer: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
     db: AsyncSession = Depends(get_db),
-) -> models.User:
+) -> models.User | None:
     if bearer is not None:
         try:
             user_id = decode_access_token(bearer.credentials)
@@ -36,7 +36,15 @@ async def get_current_user(
     if basic is not None:
         return await authenticate(db, basic.username, basic.password)
 
-    raise unauthorized()
+    return None
+
+
+async def get_current_user(
+    user: models.User | None = Depends(get_optional_user),
+) -> models.User:
+    if user is None:
+        raise unauthorized()
+    return user
 
 
 def ensure_can_modify(author_id: int, user: models.User) -> None:
